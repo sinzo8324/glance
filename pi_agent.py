@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""SmallTV Pi Monitor agent — serves Raspberry Pi resource stats as JSON.
+"""Glance Pi Monitor agent — serves Raspberry Pi resource stats as JSON.
 
 Zero dependencies (stdlib only). Reads real hardware values:
   cpu %, RAM used/total (GiB), disk used/total of / (GiB), CPU temp (C), hostname.
@@ -9,7 +9,7 @@ Custom port:    PORT=9000 python3 pi_agent.py
 
 Autostart (systemd) — /etc/systemd/system/pi-agent.service:
   [Unit]
-  Description=SmallTV Pi Monitor agent
+  Description=Glance Pi Monitor agent
   After=network.target
   [Service]
   ExecStart=/usr/bin/python3 /home/pi/pi_agent.py

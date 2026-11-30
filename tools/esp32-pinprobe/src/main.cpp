@@ -1,5 +1,5 @@
 // ============================================================================
-//  Glance pin-probe  -  GeekMagic SmallTV Pro (ESP32-WROOM-32) hardware diag
+//  Glance Pro pin-probe (ESP32-WROOM-32 hardware diagnostic)
 // ----------------------------------------------------------------------------
 //  Confirms, on a physical unit, three things needed to port Glance to the Pro:
 //    1. TFT pins/driver   -> screen shows color bars + text if wiring is right
@@ -162,7 +162,7 @@ static void drawTFT() {
 
   tft.setTextColor(TFT_WHITE, TFT_BLACK);
   tft.setTextFont(2);
-  tft.setCursor(4, 30);  tft.print("SmallTV Pro pin-probe");
+  tft.setCursor(4, 30);  tft.print("Glance Pro pin-probe");
   tft.setCursor(4, 48);  tft.print("http://pinprobe.local");
   tft.setCursor(4, 66);  tft.print("IP: "); tft.print(ipStr);
 
@@ -192,7 +192,7 @@ static String htmlPage() {
   h += "<style>body{font:14px system-ui;margin:16px;background:#111;color:#eee}"
        "table{border-collapse:collapse}td,th{padding:4px 10px;border:1px solid #444;text-align:right}"
        ".t{background:#1a5;color:#fff;font-weight:bold}.exp{color:#fd0}h2{margin:4px 0}</style>";
-  h += "<h2>SmallTV Pro pin-probe</h2>";
+  h += "<h2>Glance Pro pin-probe</h2>";
   h += "<p>Touch the top of the case. The row that turns green is your button GPIO.</p>";
   if (best >= 0 && touchCount[best] > 0)
     h += "<p><b>Best guess so far: " + String(CH[best].name) +
@@ -444,7 +444,7 @@ static void serviceSweep(uint32_t now) {
 void setup() {
   Serial.begin(115200);
   delay(200);
-  Serial.println("\n[pin-probe] GeekMagic SmallTV Pro hardware diagnostic");
+  Serial.println("\n[pin-probe] Glance Pro hardware diagnostic");
 
   // Best-effort display init with the candidate pins from platformio.ini.
   // If the pins are wrong the panel simply stays dark -- no error, no hang.
