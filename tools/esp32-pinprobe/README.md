@@ -1,6 +1,6 @@
-# esp32-pinprobe — GeekMagic SmallTV Pro hardware diagnostic
+# esp32-pinprobe for Glance Pro
 
-A throwaway ESP32 firmware that verifies the **SmallTV Pro** pinout on *your*
+A throwaway ESP32 firmware that verifies the **Glance Pro** pinout on *your*
 physical unit before we commit pin numbers to the real Glance port. It:
 
 1. drives the TFT with the community-reported candidate pins → the panel shows
@@ -38,8 +38,8 @@ pio run -e pinprobe                       # builds .pio/build/pinprobe/firmware.
 Open the device's stock web UI (it's at `192.168.0.228` right now) →
 **System → Firmware Update** → upload that `firmware.bin`.
 
-> ⚠️ Back up / keep the official stock `.bin` first (the ones in
-> `smalltv-pro/firmware/`). If anything goes wrong you restore it the same way.
+> ⚠️ Keep a copy of the official factory firmware for your device. You can
+> upload that file through the stock web console to restore it.
 > If the stock updater rejects the image, you'll need a one-time UART flash
 > (`pio run -e pinprobe -t upload`, GPIO0→GND on power-up) — after that, all
 > further flashes go over the probe's own `/update`.
