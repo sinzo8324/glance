@@ -11,7 +11,7 @@ Glance는 GeekMagic 기기에서 암호화폐, 원/달러 환율, 국내 주식 
 - Raspberry Pi CPU, 메모리, 디스크, 온도 모니터링
 - 웹 브라우저를 통한 설정 및 OTA 업데이트
 - 암호화폐와 국내 시장의 미니 가격 그래프
-- Glance Pro는 정전식 터치 메뉴와 비동기 데이터 갱신을 지원합니다.
+- 터치 메뉴 조작(Pro 내장 정전식 패드 / Ultra GPIO4 TTP223)을 지원하며, Pro는 비동기 데이터 갱신을 지원합니다.
 
 ## 프로젝트 안내
 
@@ -107,7 +107,7 @@ python3 pi_agent.py
 
 Glance 설정 화면에서 표시 모드를 `Raspberry Pi`로 바꾸고 Raspberry Pi의 IP 주소와 포트 `8080`을 입력합니다.
 
-## Glance Pro 터치 조작
+## 터치 조작 (Pro / Ultra GPIO4 TTP223)
 
 - 짧게 터치: Market 모드에서 다음 페이지
 - 길게 터치: 모드 선택 메뉴 열기 또는 닫기
