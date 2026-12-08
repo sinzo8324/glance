@@ -71,16 +71,37 @@ const float    LON      = 126.9780;
 const int32_t  TZ_OFFSET_SEC = 9 * 3600;   // KST = UTC+9 (Korea has no DST)
 const uint32_t PIMON_INTERVAL_MS = 3000;   // Pi monitor refresh (local agent, so fast)
 
-// Touch button - GeekMagic Pro (ESP32) only: one capacitive pad on GPIO32.
+// Touch button:
+//   - GeekMagic Pro (ESP32): native capacitive pad on GPIO32.
+//   - GeekMagic Ultra (ESP8266): external TTP223 module on GPIO4 (active-HIGH momentary).
 // Gestures: short tap / double tap / long press. See loop() for the mapping.
+const uint32_t LONGPRESS_MS    = 700;     // hold this long -> long press
+const uint32_t DOUBLETAP_MS    = 300;     // 2nd tap within this -> double tap
+const uint32_t MENU_TIMEOUT_MS = 30000;   // auto-close the mode menu after 30s inactivity
 #if defined(ESP32)
 const uint8_t  TOUCH_GPIO      = 32;
 const float    TOUCH_TRIG      = 0.10f;   // drop from baseline to ENGAGE a press (~light finger)
 const float    TOUCH_REL       = 0.04f;   // must recover to within this to RELEASE (hysteresis vs chatter)
-const uint32_t LONGPRESS_MS    = 700;     // hold this long -> long press
-const uint32_t DOUBLETAP_MS    = 300;     // 2nd tap within this -> double tap
-const uint32_t MENU_TIMEOUT_MS = 30000;   // auto-close the mode menu after 30s inactivity
 int            touchBaseline   = 0;       // idle touchRead level, calibrated at boot
+#else
+const uint8_t  TOUCH_GPIO      = 4;       // external TTP223 OUT -> GPIO4 (HIGH while touched)
+bool           touchEnabled    = false;   // auto-detected at boot (false on stock Ultra)
+volatile bool     g_isrSeenPress  = false;
+volatile bool     g_isrHasRelease = false;
+volatile uint32_t g_isrPressMs    = 0;
+volatile uint32_t g_isrDoneDur    = 0;
+
+void IRAM_ATTR onUltraTouchChange() {
+  uint32_t now = millis();
+  if (digitalRead(TOUCH_GPIO) == HIGH) {
+    g_isrPressMs = now;
+    g_isrSeenPress = true;
+  } else if (g_isrSeenPress) {
+    g_isrDoneDur = now - g_isrPressMs;
+    g_isrHasRelease = true;
+    g_isrSeenPress = false;
+  }
+}
 #endif
 // ------------------------------------------------------------------------
 
@@ -146,7 +167,7 @@ struct Ticker {
 #define NUM_PAGES 4
 #define ROWS_PER_PAGE 3
 
-// UI modes selectable via the web page and (on the Pro) the touch mode-menu.
+// UI modes selectable via the web page and the touch mode-menu.
 #define NUM_MODES 3
 const char* MODE_NAMES[NUM_MODES] = {"Market", "Pi Monitor", "Clock"};
 
@@ -206,7 +227,7 @@ bool     autoClock = false;   // night auto-clock is currently overlaying the se
 bool     prevNight = false;   // edge-detect the start of the night window
 int      lastClockMin = -1;   // redraw the big clock only when the minute changes
 bool     forceFullRedraw = false;  // clear stale pixels after switching UI modes
-bool     inMenu     = false;  // mode-select menu is showing (Pro touch only; always false on Ultra)
+bool     inMenu     = false;  // mode-select menu is showing
 uint8_t  menuSel    = 0;      // highlighted mode in that menu (0..NUM_MODES-1)
 uint32_t menuOpenedMs = 0;    // for the menu inactivity timeout
 
@@ -226,7 +247,7 @@ constexpr uint16_t COL_GOOD = RGB565(40, 238, 161);
 constexpr uint16_t COL_WARN = RGB565(255, 180, 36);
 constexpr int MARKET_ROW_TOP = 42;
 constexpr int MARKET_ROW_STEP = 52;
-constexpr int MARKET_PRICE_RIGHT = 224;
+constexpr int MARKET_PRICE_RIGHT = 228;
 // Korean market convention: up = red, down = blue.
 uint16_t colUp()   { return RGB565(255, 72, 61); }
 uint16_t colDown() { return RGB565(57, 155, 255); }
@@ -538,7 +559,7 @@ void drawSparkline(int x0, int y0, int w, int h, const float* pts, int n, uint16
 
 int drawTickerRow(int y, const Ticker& t) {
   tft.fillRect(8, y, 224, 47, COL_BG);
-  int lx = 16;
+  int lx = 12;
   if (t.logo) {
     drawLogo(lx, y + 3, t.logo);
     lx += t.logo->w + 5;
@@ -564,11 +585,11 @@ int drawTickerRow(int y, const Ticker& t) {
     tft.setTextColor(color, COL_BG);
     tft.drawString(percent, MARKET_PRICE_RIGHT, y + 36, 2);
     if (t.sparkN >= 2) {
-      tft.drawFastHLine(16, y + 41, 99, COL_TRACK);
-      drawSparkline(16, y + 30, 98, 11, t.spark, t.sparkN, color);
+      tft.drawFastHLine(12, y + 41, 99, COL_TRACK);
+      drawSparkline(12, y + 30, 98, 11, t.spark, t.sparkN, color);
     }
   }
-  return MARKET_PRICE_RIGHT - lx - labelWidth - 6;
+  return MARKET_PRICE_RIGHT - lx - labelWidth - 4;
 }
 
 void drawCloudShape(int cx, int cy, uint16_t c) {
@@ -851,7 +872,7 @@ void drawPage(bool fullRedraw = true, bool pageTransition = false) {
   for (int i = 0; i < ROWS_PER_PAGE; i++) {
     const int y = MARKET_ROW_TOP + i * MARKET_ROW_STEP;
     widths[i] = drawTickerRow(y, items[i]);
-    if (i + 1 < ROWS_PER_PAGE) tft.drawFastHLine(16, y + 48, 208, COL_DIVIDER);
+    if (i + 1 < ROWS_PER_PAGE) tft.drawFastHLine(12, y + 48, 216, COL_DIVIDER);
     if (items[i].valid && isfinite(items[i].price)) {
       formatPrice(items[i].price, items[i].decimals, prices[i]);
       hasPrices = true;
@@ -1236,9 +1257,8 @@ void updateUltraData(uint32_t now, uint32_t fetchInterval) {
 }
 #endif
 
-// ---------------- mode-select menu + touch button (Pro only) ----------------
-// The menu screen and mode switching are plain logic; only the *input* that
-// drives them (the capacitive pad) is ESP32-specific, so it's guarded below.
+// ---------------- mode-select menu + touch button ----------------
+// Pro reads its native capacitive pad; Ultra reads an external TTP223 on GPIO4.
 void drawModeMenu() {
   tft.fillScreen(COL_BG);
   drawLogo(120 - TITLE_GLANCE.w / 2, 20, &TITLE_GLANCE);
@@ -1269,18 +1289,49 @@ void applyMode(uint8_t m) {
   forceFullRedraw = false;
   clockMode = false; lastClockMin = -1; lastSec = -1;
   lastPage = millis();
+#if defined(ESP32)
   lastFetch = 0;               // (re)fetch for the new mode right away
-  renderCurrent();             // show the frame NOW; async fetch fills the data in
+#else
+  requestUltraFetch();         // (re)fetch for the new mode right away
+#endif
+  renderCurrent();             // show the frame NOW; next fetch fills the data in
 }
 
-#if defined(ESP32)
 enum TouchGesture { G_NONE, G_TAP, G_DOUBLE, G_LONG };
 
-void calibrateTouch() {
+void initTouch() {
+#if defined(ESP32)
   long acc = 0;
   for (int i = 0; i < 16; i++) { acc += touchRead(TOUCH_GPIO); delay(6); }
   touchBaseline = acc / 16;
   Serial.printf("touch baseline (GPIO%d) = %d\n", TOUCH_GPIO, touchBaseline);
+#else
+  // Probe with the weak internal pull-up (~50k): an idle TTP223 actively drives
+  // LOW and overpowers it, whereas an unconnected GPIO4 is pulled HIGH.
+  pinMode(TOUCH_GPIO, INPUT_PULLUP);
+  delay(2);
+  touchEnabled = (digitalRead(TOUCH_GPIO) == LOW);
+  if (touchEnabled) {
+    pinMode(TOUCH_GPIO, INPUT);
+    attachInterrupt(digitalPinToInterrupt(TOUCH_GPIO), onUltraTouchChange, CHANGE);
+    Serial.printf("touch detected (TTP223 on GPIO%d, IRQ enabled)\n", TOUCH_GPIO);
+  } else {
+    Serial.printf("touch not detected on GPIO%d; disabled\n", TOUCH_GPIO);
+  }
+#endif
+}
+
+bool readTouchDown(bool pressed) {
+#if defined(ESP32)
+  int v = touchRead(TOUCH_GPIO);
+  // Schmitt trigger: engage at TOUCH_TRIG, release only after recovering to
+  // TOUCH_REL, so a single wobbly touch can't chatter into multiple taps.
+  float drop = touchBaseline > 0 ? (float)(touchBaseline - v) / touchBaseline : 0;
+  return pressed ? (drop > TOUCH_REL) : (drop > TOUCH_TRIG);
+#else
+  (void)pressed;
+  return digitalRead(TOUCH_GPIO) == HIGH;  // TTP223 default: active-HIGH momentary
+#endif
 }
 
 // One-pad gesture recognizer. Returns at most one gesture per call. A single
@@ -1292,6 +1343,9 @@ void calibrateTouch() {
 // auto-page timer race in for a phantom second advance. =true (menu): defer to
 // tell a single tap from a double.
 TouchGesture pollTouch(bool detectDouble) {
+#if !defined(ESP32)
+  if (!touchEnabled) return G_NONE;
+#endif
   static bool     pressed = false;
   static uint32_t pressStart = 0;
   static bool     longFired = false;
@@ -1299,15 +1353,52 @@ TouchGesture pollTouch(bool detectDouble) {
   static uint32_t lastTapMs = 0;
 
   uint32_t now = millis();
-  int v = touchRead(TOUCH_GPIO);
-  // Schmitt trigger: engage at TOUCH_TRIG, release only after recovering to
-  // TOUCH_REL, so a single wobbly touch can't chatter into multiple taps.
-  float drop = touchBaseline > 0 ? (float)(touchBaseline - v) / touchBaseline : 0;
-  bool down = pressed ? (drop > TOUCH_REL) : (drop > TOUCH_TRIG);
+  bool down = readTouchDown(pressed);
   TouchGesture g = G_NONE;
 
+#if !defined(ESP32)
+  // Ultra fetches synchronously on its single core; consume any press/release
+  // latched by the GPIO4 ISR while loop() was blocked in HTTPS I/O.
+  bool     isrRelease = false;
+  bool     isrPress   = false;
+  uint32_t isrStart   = now;
+  uint32_t isrDur     = 0;
+  noInterrupts();
+  if (g_isrHasRelease) {
+    isrRelease = true;
+    isrDur = g_isrDoneDur;
+    g_isrHasRelease = false;
+  }
+  if (g_isrSeenPress) {
+    isrPress = true;
+    isrStart = g_isrPressMs;
+    if (down) g_isrSeenPress = false;  // pollTouch now owns this active press
+  }
+  interrupts();
+
+  if (!pressed && !down && isrRelease) {
+    if (isrDur >= LONGPRESS_MS) {
+      pendingTap = false;
+      g = G_LONG;
+    } else if (isrDur >= 15) {
+      if (!detectDouble)                              g = G_TAP;
+      else if (pendingTap && now - lastTapMs <= DOUBLETAP_MS) { pendingTap = false; g = G_DOUBLE; }
+      else                                            { pendingTap = true; lastTapMs = now; }
+    }
+  }
+#endif
+
   if (down && !pressed) {                 // press edge
-    pressed = true; pressStart = now; longFired = false;
+    pressed = true;
+#if !defined(ESP32)
+    pressStart = isrPress ? isrStart : now;
+#else
+    pressStart = now;
+#endif
+    longFired = false;
+    if (now - pressStart >= LONGPRESS_MS) {
+      longFired = true; pendingTap = false; g = G_LONG;
+    }
   } else if (down && pressed) {           // held
     if (!longFired && now - pressStart >= LONGPRESS_MS) {
       longFired = true; pendingTap = false; g = G_LONG;
@@ -1355,7 +1446,6 @@ void applyGesture(TouchGesture g) {
     else if (g == G_LONG)   { closeModeMenu(); }
   }
 }
-#endif  // ESP32
 
 void setup() {
   Serial.begin(115200);
@@ -1377,9 +1467,7 @@ void setup() {
 
   connectWiFi();
   startWebServer();
-#if defined(ESP32)
-  calibrateTouch();               // Pro: sample the idle touch level before use
-#endif
+  initTouch();                    // Pro: calibrate capacitive pad; Ultra: GPIO4 TTP223 input
   configTime(TZ_OFFSET_SEC, 0, "pool.ntp.org", "time.nist.gov");  // NTP for clock
 #if defined(ESP32)
   if (WiFi.status() == WL_CONNECTED) {
@@ -1417,15 +1505,12 @@ void loop() {
     WiFi.begin();
   }
 
-  // Touch button (Pro): drive page/mode navigation. On the Ultra there's no
-  // pad, so inMenu never becomes true and this whole section is compiled out.
-#if defined(ESP32)
+  // Touch button: drive page/mode navigation on both Pro (capacitive) and Ultra (TTP223).
   applyGesture(pollTouch(inMenu));   // view: tap fires immediately; menu: wait to detect double
   // Fresh millis() here: menuOpenedMs is set *during* applyGesture (after `now`
   // was captured at the top of loop), so `now - menuOpenedMs` would underflow
   // and fire the timeout the instant the menu opens.
   if (inMenu && millis() - menuOpenedMs > MENU_TIMEOUT_MS) closeModeMenu();
-#endif
   if (inMenu) { delay(20); return; }   // menu is showing: pause fetch/render
 
   // Refresh `now`: a tap handled above set lastPage=millis() (later than the
