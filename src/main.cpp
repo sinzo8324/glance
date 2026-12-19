@@ -537,8 +537,9 @@ struct SubwayTrain {
   char dest[16];
 };
 struct SubwayState {
-  bool valid;
-  int  httpCode;
+  bool     valid;
+  int      httpCode;
+  uint32_t fetchedMs;
   SubwayTrain dir[2][2];  // [0=up(Pangyo), 1=down(Yeoju)][0..1]
 };
 SubwayState g_subway = {};
@@ -548,18 +549,21 @@ struct BusArrival {
   char routeName[16];
   int  routeType;   // 11/14/16/21: red direct, 13: green city, 30: yellow town
   int  predMin1;    // minutes, -1 if unavailable
+  int  predSec1;    // seconds (predictTimeSec1 or predMin1*60), -1 if unavailable
   int  locNo1;      // stops away, -1 if unavailable
   int  seats1;      // remaining seats, -1 if unavailable
   int  predMin2;    // 2nd bus minutes, -1 if unavailable
+  int  predSec2;    // 2nd bus seconds, -1 if unavailable
   int  locNo2;      // 2nd bus stops away, -1 if unavailable
 };
 constexpr int BUS_ROWS_PER_PAGE = 4;
 constexpr int MAX_BUS_TOTAL     = 12;
 struct BusStopState {
-  bool valid;
-  int  httpCode;
-  char resolvedId[16];
-  uint8_t count;
+  bool     valid;
+  int      httpCode;
+  uint32_t fetchedMs;
+  char     resolvedId[16];
+  uint8_t  count;
   BusArrival rows[MAX_BUS_TOTAL];
 };
 BusStopState g_bus[2] = {};  // [0]=busStop1(38341), [1]=busStop2(38340)
@@ -625,6 +629,7 @@ void fetchSubway() {
   SubwayState next = {};
   next.valid = true;
   next.httpCode = code;
+  next.fetchedMs = millis();
   uint8_t cnt[2] = {0, 0};
 
   for (JsonObject item : doc["realtimeArrivalList"].as<JsonArray>()) {
@@ -725,11 +730,15 @@ void parseBusItem(JsonObject item, BusArrival* pool, int& count, int maxPool) {
     return v.as<int>();
   };
   b.predMin1 = readInt("predictTime1");
+  b.predSec1 = readInt("predictTimeSec1");
+  if (b.predSec1 < 0 && b.predMin1 >= 0) b.predSec1 = b.predMin1 * 60;
   b.locNo1   = readInt("locationNo1");
   b.seats1   = readInt("remainSeatCnt1");
   b.predMin2 = readInt("predictTime2");
+  b.predSec2 = readInt("predictTimeSec2");
+  if (b.predSec2 < 0 && b.predMin2 >= 0) b.predSec2 = b.predMin2 * 60;
   b.locNo2   = readInt("locationNo2");
-  if (b.predMin1 < 0 && b.locNo1 < 0) return;
+  if (b.predMin1 < 0 && b.predSec1 < 0 && b.locNo1 < 0) return;
   pool[count++] = b;
 }
 
@@ -782,6 +791,7 @@ void fetchBus(uint8_t idx) {
   }
 
   g_bus[idx].valid = true;
+  g_bus[idx].fetchedMs = millis();
   g_bus[idx].count = total > MAX_BUS_TOTAL ? MAX_BUS_TOTAL : total;
   for (uint8_t i = 0; i < g_bus[idx].count; i++) g_bus[idx].rows[i] = pool[i];
   uint8_t totalPages = (g_bus[idx].count + BUS_ROWS_PER_PAGE - 1) / BUS_ROWS_PER_PAGE;
@@ -1186,6 +1196,14 @@ void drawKRRightMid(int rx, int cy, const KRLabel& L, uint16_t color) {
   drawKRLabel(rx - (int)L.w, cy - (int)L.h / 2, L, color);
 }
 
+int transitRemainMin(int baseSec, uint32_t fetchedMs) {
+  if (baseSec < 0) return -1;
+  int elapsed = (int)((millis() - fetchedMs) / 1000UL);
+  int rem = baseSec - elapsed;
+  if (rem <= 60) return 0;  // 0 => "곧 도착"
+  return (rem + 30) / 60;
+}
+
 void drawSubwayEtaKR(int rx, int cy, const SubwayTrain& tr, uint16_t color) {
   if (!tr.valid) {
     tft.setTextDatum(MR_DATUM);
@@ -1197,9 +1215,9 @@ void drawSubwayEtaKR(int rx, int cy, const SubwayTrain& tr, uint16_t color) {
   if (tr.arvlCd == 1) { drawKRRightMid(rx, cy, KR_TR_ARRIVE_LG, color); return; }
   if (tr.arvlCd == 2) { drawKRRightMid(rx, cy, KR_TR_DEPART_LG, color); return; }
   if (tr.etaSec > 0) {
-    int mins = (tr.etaSec + 30) / 60;
+    int mins = transitRemainMin(tr.etaSec, g_subway.fetchedMs);
     if (mins <= 1) { drawKRRightMid(rx, cy, KR_TR_SOON_LG, color); return; }
-    char num[8];
+    char num[12];
     snprintf(num, sizeof(num), "%d", mins);
     drawKRRightMid(rx, cy, KR_TR_MIN_LG, color);
     tft.setTextDatum(MR_DATUM);
@@ -1421,13 +1439,14 @@ void drawBusScreen(bool fullRedraw = true) {
     tft.setTextColor(rc, COL_BG);
     tft.drawString(b.routeName, 22, y + 11, 4);
 
-    // 1st bus ETA ("곧 도착" or "N분")
-    uint16_t etaCol = (b.predMin1 >= 0 && b.predMin1 <= 3) ? COL_WARN : COL_TEXT;
-    if (b.predMin1 >= 0 && b.predMin1 <= 1) {
+    // 1st bus ETA ("곧 도착" or "N분") with local countdown
+    int rem1 = transitRemainMin(b.predSec1, st.fetchedMs);
+    uint16_t etaCol = (rem1 >= 0 && rem1 <= 3) ? COL_WARN : COL_TEXT;
+    if (rem1 >= 0 && rem1 <= 1) {
       drawKRRightMid(228, y + 11, KR_TR_SOON_LG, etaCol);
-    } else if (b.predMin1 > 1) {
-      char num[8];
-      snprintf(num, sizeof(num), "%d", b.predMin1);
+    } else if (rem1 > 1) {
+      char num[12];
+      snprintf(num, sizeof(num), "%d", rem1);
       drawKRRightMid(228, y + 11, KR_TR_MIN_LG, etaCol);
       tft.setTextDatum(MR_DATUM);
       tft.setTextColor(etaCol, COL_BG);
@@ -1443,22 +1462,23 @@ void drawBusScreen(bool fullRedraw = true) {
     tft.setTextDatum(ML_DATUM);
     tft.setTextColor(COL_DIM, COL_BG);
     if (b.locNo1 >= 0) {
-      char num[8];
+      char num[12];
       snprintf(num, sizeof(num), "%d", b.locNo1);
       int nw = tft.drawString(num, sx, y + 29, 2);
       drawKRLeftMid(sx + nw + 1, y + 29, KR_TR_STOPS, COL_DIM);
       sx += nw + 1 + KR_TR_STOPS.w + 8;
     }
     if (b.seats1 >= 0) {
-      char num[8];
+      char num[12];
       snprintf(num, sizeof(num), "%d", b.seats1);
       int nw = tft.drawString(num, sx, y + 29, 2);
       drawKRLeftMid(sx + nw + 1, y + 29, KR_TR_SEATS, COL_DIM);
     }
 
-    if (b.predMin2 >= 0) {
-      char num[8];
-      snprintf(num, sizeof(num), "%d", b.predMin2);
+    int rem2 = transitRemainMin(b.predSec2, st.fetchedMs);
+    if (rem2 >= 0) {
+      char num[12];
+      snprintf(num, sizeof(num), "%d", rem2 < 1 ? 1 : rem2);
       drawKRRightMid(228, y + 29, KR_TR_MIN_SM, COL_DIM);
       int numRx = 228 - KR_TR_MIN_SM.w - 1;
       tft.setTextDatum(MR_DATUM);
@@ -2446,14 +2466,47 @@ void loop() {
       lastPage = now;
     }
     if (haveTime && tm.tm_min != lastSec) { drawFooter(); lastSec = tm.tm_min; }
+  } else if (cfg.mode == 3) {
+    // Subway: locally count down displayed minutes without extra API calls.
+    static uint32_t lastSubSig = 0xFFFFFFFF;
+    static uint32_t lastSubTick = 0;
+    if (g_subway.valid && now - lastSubTick >= 1000) {
+      lastSubTick = now;
+      const uint8_t d = g_subwayDir & 1;
+      uint32_t sig = ((uint32_t)d << 24) ^
+                     ((uint32_t)(transitRemainMin(g_subway.dir[d][0].etaSec, g_subway.fetchedMs) + 2) << 12) ^
+                     (uint32_t)(transitRemainMin(g_subway.dir[d][1].etaSec, g_subway.fetchedMs) + 2);
+      if (sig != lastSubSig) {
+        lastSubSig = sig;
+        drawSubwayScreen(false);
+      }
+    }
   } else if (cfg.mode == 4) {
-    // Bus: auto-cycle pages when > 4 routes are approaching the active stop.
-    const uint8_t busCnt = g_bus[g_busDir & 1].count;
+    // Bus: auto-cycle pages when > 4 routes arrive + local minute countdown.
+    const uint8_t idx = g_busDir & 1;
+    const uint8_t busCnt = g_bus[idx].count;
     if (busCnt > BUS_ROWS_PER_PAGE && now - lastPage >= (uint32_t)cfg.pageSec * 1000UL) {
       uint8_t totalPages = (busCnt + BUS_ROWS_PER_PAGE - 1) / BUS_ROWS_PER_PAGE;
       g_busPage = (g_busPage + 1) % totalPages;
       drawBusScreen(false);
       lastPage = now;
+    } else if (g_bus[idx].valid && busCnt > 0) {
+      static uint32_t lastBusSig = 0xFFFFFFFF;
+      static uint32_t lastBusTick = 0;
+      if (now - lastBusTick >= 1000) {
+        lastBusTick = now;
+        uint32_t sig = ((uint32_t)idx << 28) ^ ((uint32_t)g_busPage << 24);
+        uint8_t s = g_busPage * BUS_ROWS_PER_PAGE;
+        uint8_t e = (s + BUS_ROWS_PER_PAGE < busCnt) ? (s + BUS_ROWS_PER_PAGE) : busCnt;
+        for (uint8_t i = s; i < e; i++) {
+          sig = sig * 31 + (uint32_t)(transitRemainMin(g_bus[idx].rows[i].predSec1, g_bus[idx].fetchedMs) + 2);
+          sig = sig * 31 + (uint32_t)(transitRemainMin(g_bus[idx].rows[i].predSec2, g_bus[idx].fetchedMs) + 2);
+        }
+        if (sig != lastBusSig) {
+          lastBusSig = sig;
+          drawBusScreen(false);
+        }
+      }
     }
   }
   // Pi monitor (mode 1): static screen, redrawn on the fetch tick only.
