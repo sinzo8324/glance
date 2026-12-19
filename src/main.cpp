@@ -551,7 +551,8 @@ struct BusArrival {
   int  predMin1;    // minutes, -1 if unavailable
   int  predSec1;    // seconds (predictTimeSec1 or predMin1*60), -1 if unavailable
   int  locNo1;      // stops away, -1 if unavailable
-  int  seats1;      // remaining seats, -1 if unavailable
+  int  seats1;      // remaining seats, -1 if unavailable (direct-seat buses only)
+  int  crowded1;    // 1:여유, 2:보통, 3/4:혼잡, -1 if unavailable
   int  predMin2;    // 2nd bus minutes, -1 if unavailable
   int  predSec2;    // 2nd bus seconds, -1 if unavailable
   int  locNo2;      // 2nd bus stops away, -1 if unavailable
@@ -686,16 +687,21 @@ bool resolveBusStationId(uint8_t idx) {
   if (err) { g_bus[idx].httpCode = -3; return false; }
 
   JsonVariant list = doc["response"]["msgBody"]["busStationList"];
+  int bestScore = 0;  // 3: exact mobileNo + Gyeonggi(2..), 2: exact mobileNo, 1: fallback
   auto tryObj = [&](JsonObject o) -> bool {
     String mob = o["mobileNo"].as<String>();
     mob.trim();
     String sid = o["stationId"].as<String>();
     sid.trim();
-    if (sid.length() && (mob == stopSpec || !g_bus[idx].resolvedId[0])) {
+    if (!sid.length()) return false;
+    bool exactMob = (mob == stopSpec);
+    bool isGyeonggi = (sid[0] == '2');  // Gyeonggi stationIds start with '2' (Gwangju: 234...)
+    int score = exactMob ? (isGyeonggi ? 3 : 2) : (isGyeonggi ? 1 : 0);
+    if (score > bestScore || (!g_bus[idx].resolvedId[0] && score == 0)) {
       strlcpy(g_bus[idx].resolvedId, sid.c_str(), sizeof(g_bus[idx].resolvedId));
-      if (mob == stopSpec) return true;
+      bestScore = score;
     }
-    return false;
+    return bestScore == 3;
   };
   if (list.is<JsonArray>()) {
     for (JsonObject o : list.as<JsonArray>()) {
@@ -733,7 +739,11 @@ void parseBusItem(JsonObject item, BusArrival* pool, int& count, int maxPool) {
   b.predSec1 = readInt("predictTimeSec1");
   if (b.predSec1 < 0 && b.predMin1 >= 0) b.predSec1 = b.predMin1 * 60;
   b.locNo1   = readInt("locationNo1");
-  b.seats1   = readInt("remainSeatCnt1");
+  int rawSeats = readInt("remainSeatCnt1");
+  bool isDirect = (b.routeType == 11 || b.routeType == 14 || b.routeType == 16 || b.routeType == 21);
+  // City buses report remainSeatCnt1=0 when they have no seat counter; use crowded1 instead.
+  b.seats1   = (isDirect && rawSeats >= 0) || rawSeats > 0 ? rawSeats : -1;
+  b.crowded1 = readInt("crowded1");
   b.predMin2 = readInt("predictTime2");
   b.predSec2 = readInt("predictTimeSec2");
   if (b.predSec2 < 0 && b.predMin2 >= 0) b.predSec2 = b.predMin2 * 60;
@@ -1485,6 +1495,12 @@ void drawBusScreen(bool fullRedraw = true) {
       snprintf(num, sizeof(num), "%d", b.seats1);
       int nw = tft.drawString(num, sx, y + 29, 2);
       drawKRLeftMid(sx + nw + 1, y + 29, KR_TR_SEATS, COL_DIM);
+    } else if (b.crowded1 >= 1 && b.crowded1 <= 4) {
+      const KRLabel& cr = (b.crowded1 == 1) ? KR_TR_CROWD_1
+                        : (b.crowded1 == 2) ? KR_TR_CROWD_2 : KR_TR_CROWD_3;
+      uint16_t crCol = (b.crowded1 == 1) ? RGB565(56, 212, 110)
+                     : (b.crowded1 == 2) ? COL_DIM : COL_WARN;
+      drawKRLeftMid(sx, y + 29, cr, crCol);
     }
 
     int rem2 = transitRemainMin(b.predSec2, st.fetchedMs);
@@ -1874,7 +1890,11 @@ void handleWifiReset() {
 void handleInfo() {
   String json = String("{\"name\":\"Glance\",\"model\":\"") + DEVICE_MODEL +
                 "\",\"chip\":\"" + CHIP_FAMILY + "\",\"ip\":\"" +
-                WiFi.localIP().toString() + "\"}";
+                WiFi.localIP().toString() +
+                "\",\"bus0\":{\"stop\":\"" + cfg.busStop1 + "\",\"id\":\"" + g_bus[0].resolvedId +
+                "\",\"code\":" + g_bus[0].httpCode + ",\"cnt\":" + g_bus[0].count +
+                "},\"bus1\":{\"stop\":\"" + cfg.busStop2 + "\",\"id\":\"" + g_bus[1].resolvedId +
+                "\",\"code\":" + g_bus[1].httpCode + ",\"cnt\":" + g_bus[1].count + "}}";
   httpServer.send(200, "application/json", json);
 }
 
