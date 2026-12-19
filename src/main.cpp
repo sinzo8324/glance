@@ -605,7 +605,7 @@ void fetchSubway() {
   if (!http.begin(client, url)) { g_subway.httpCode = -1; return; }
   http.useHTTP10(true);
 #if !defined(ESP32)
-  http.setTimeout(4000);
+  http.setTimeout(7000);
 #endif
   http.addHeader("User-Agent", "Glance/1.0");
   int code = http.GET();
@@ -672,7 +672,7 @@ bool resolveBusStationId(uint8_t idx) {
   if (!http.begin(client, url)) return false;
   http.useHTTP10(true);
 #if !defined(ESP32)
-  http.setTimeout(4000);
+  http.setTimeout(7000);
 #endif
   int code = http.GET();
   if (code != HTTP_CODE_OK) { g_bus[idx].httpCode = code; http.end(); return false; }
@@ -767,7 +767,7 @@ void fetchBus(uint8_t idx) {
   if (!http.begin(client, url)) { g_bus[idx].httpCode = -1; return; }
   http.useHTTP10(true);
 #if !defined(ESP32)
-  http.setTimeout(4000);
+  http.setTimeout(7000);
 #endif
   int code = http.GET();
   g_bus[idx].httpCode = code;
@@ -2426,8 +2426,12 @@ void loop() {
   // `now - lastPage` underflow and fire a phantom second page advance.
   now = millis();
 
-  // Pi monitor uses a fast local interval; Transit uses transitSec; others use fetchSec.
+  // Pi monitor uses a fast local interval; Transit retries every 5s until loaded,
+  // then uses transitSec; other modes use fetchSec.
+  bool transitPending = (cfg.mode == 3 && cfg.subwayKey[0] && !g_subway.valid) ||
+                        (cfg.mode == 4 && cfg.busKey[0] && !g_bus[g_busDir & 1].valid);
   uint32_t fetchInterval = (cfg.mode == 1) ? PIMON_INTERVAL_MS
+                         : transitPending  ? 5000UL
                          : (cfg.mode == 3 || cfg.mode == 4) ? (uint32_t)cfg.transitSec * 1000UL
                                            : (uint32_t)cfg.fetchSec * 1000UL;
   // Night window: dim and/or big clock, each independent.
