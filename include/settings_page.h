@@ -143,7 +143,7 @@ input[type=range]{width:100%;min-height:38px;margin:0}
           </div>
           <div class="pair">
             <label class="field"><span class="caption">정류장 1 (집 앞)</span><input class="mono" name="bs1" value="~bs1~" maxlength="15" placeholder="38341" autocomplete="off" spellcheck="false"></label>
-            <label class="field"><span class="caption">정류장 2 (역 건너편)</span><input class="mono" name="bs2" value="~bs2~" maxlength="15" placeholder="38340" autocomplete="off" spellcheck="false"></label>
+            <label class="field"><span class="caption">정류장 2 (역 앞)</span><input class="mono" name="bs2" value="~bs2~" maxlength="15" placeholder="38340" autocomplete="off" spellcheck="false"></label>
           </div>
           <label class="field" style="margin-top:11px"><span class="caption">교통 갱신 주기 (초)</span><input name="ts" type="number" min="15" max="600" value="~ts~" required><span class="help">1대 24시간 기준 90초 이상 권장 (일 1,000회 한도)</span></label>
         </section>

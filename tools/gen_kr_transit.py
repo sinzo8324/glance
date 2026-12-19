@@ -48,7 +48,7 @@ LABELS = [
     # Bus
     ("KR_TR_BUS_STOP",    "초월역.롯데아파트",        15),
     ("KR_TR_HOME",        "집 앞",                   14),
-    ("KR_TR_OPP",         "역 건너편",               14),
+    ("KR_TR_OPP",         "역 앞",                   14),
     ("KR_TR_NO_BUS",      "도착 예정 버스 없음",      16),
     ("KR_TR_HINT_BUS",    "한번 탭: 페이지  두번 탭: 방향",  12),
 
