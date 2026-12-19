@@ -1364,6 +1364,18 @@ uint16_t busRouteColor(int routeType) {
   return RGB565(56, 212, 110);     // green city bus
 }
 
+void drawBusPageIndicator(uint8_t activePage, uint8_t totalPages, uint16_t color, const KRLabel& hint) {
+  if (totalPages < 1) totalPages = 1;
+  const int gap = 6;
+  const int totalW = 200;
+  const int w = (totalW - (totalPages - 1) * gap) / totalPages;
+  const int startX = (240 - (totalPages * w + (totalPages - 1) * gap)) / 2;
+  for (uint8_t i = 0; i < totalPages; i++) {
+    tft.fillRoundRect(startX + i * (w + gap), 206, w, 4, 2, i == activePage ? color : COL_TRACK);
+  }
+  drawKRCenter(120, 224, hint, COL_DIM);
+}
+
 void drawBusScreen(bool fullRedraw = true) {
   const uint16_t COL_BUS = RGB565(34, 211, 120);
   const uint8_t idx = g_busDir & 1;
@@ -1389,7 +1401,7 @@ void drawBusScreen(bool fullRedraw = true) {
     tft.setTextDatum(MC_DATUM);
     tft.setTextColor(COL_DIM, COL_BG);
     tft.drawString(ip, 120, 136, 2);
-    drawTransitIndicator(idx, COL_BUS, KR_TR_HINT_BUS);
+    drawBusPageIndicator(0, 1, COL_BUS, KR_TR_HINT_BUS);
     tft.endWrite();
     return;
   }
@@ -1408,14 +1420,14 @@ void drawBusScreen(bool fullRedraw = true) {
     } else {
       drawKRCenter(120, 122, KR_TR_LOADING, COL_DIM);
     }
-    drawTransitIndicator(idx, COL_BUS, KR_TR_HINT_BUS);
+    drawBusPageIndicator(0, 1, COL_BUS, KR_TR_HINT_BUS);
     tft.endWrite();
     return;
   }
 
   if (st.count == 0) {
     drawKRCenter(120, 122, KR_TR_NO_BUS, COL_DIM);
-    drawTransitIndicator(idx, COL_BUS, KR_TR_HINT_BUS);
+    drawBusPageIndicator(0, 1, COL_BUS, KR_TR_HINT_BUS);
     tft.endWrite();
     return;
   }
@@ -1488,14 +1500,7 @@ void drawBusScreen(bool fullRedraw = true) {
     }
   }
 
-  drawTransitIndicator(idx, COL_BUS, KR_TR_HINT_BUS);
-  if (totalPages > 1) {
-    char pg[12];
-    snprintf(pg, sizeof(pg), "%u/%u", (unsigned)(g_busPage + 1), (unsigned)totalPages);
-    tft.setTextDatum(MR_DATUM);
-    tft.setTextColor(COL_DIM, COL_BG);
-    tft.drawString(pg, 228, 224, 2);
-  }
+  drawBusPageIndicator(g_busPage, totalPages, COL_BUS, KR_TR_HINT_BUS);
   tft.endWrite();
 }
 
