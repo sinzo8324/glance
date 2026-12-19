@@ -131,7 +131,7 @@ input[type=range]{width:100%;min-height:38px;margin:0}
           </div>
         </section>
         <section class="card" aria-labelledby="transit-title">
-          <h2 id="transit-title">교통 (초월역 · 버스)</h2>
+          <h2 id="transit-title">교통</h2>
           <p class="help">정류장은 5자리 번호 또는 9자리 stationId를 입력할 수 있습니다.</p>
           <div class="field">
             <span class="caption">서울 지하철 API 키</span>
