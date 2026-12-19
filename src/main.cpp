@@ -1270,6 +1270,88 @@ void drawTransitIndicator(uint8_t active, uint16_t color, const KRLabel& hint) {
   drawKRCenter(120, 224, hint, COL_DIM);
 }
 
+// Draw a tiny right-facing electric train sprite (22x11, centered at cx, bottom at y).
+void drawMiniTrain(int cx, int bottomY, uint16_t bodyCol, bool headlightOn) {
+  int x = cx - 11;
+  int y = bottomY - 10;
+  // Pantograph on roof
+  tft.drawFastHLine(x + 6, y - 2, 6, COL_DIM);
+  tft.drawFastVLine(x + 9, y - 2, 2, COL_DIM);
+  // Train body (sloped front nose on right)
+  tft.fillRoundRect(x, y, 20, 9, 2, bodyCol);
+  tft.fillTriangle(x + 18, y, x + 22, y + 4, x + 18, y + 8, bodyCol);
+  // Windows
+  tft.fillRect(x + 3,  y + 2, 4, 3, RGB565(18, 28, 44));
+  tft.fillRect(x + 9,  y + 2, 4, 3, RGB565(18, 28, 44));
+  tft.fillRect(x + 15, y + 2, 4, 3, RGB565(180, 230, 255));
+  // Headlight glow on nose
+  if (headlightOn) tft.fillCircle(x + 21, y + 6, 1, COL_TEXT);
+  // Wheels
+  tft.fillCircle(x + 5,  bottomY, 1, COL_DIM);
+  tft.fillCircle(x + 15, bottomY, 1, COL_DIM);
+}
+
+// Partially redraw only the animated train lane (y = 39..55) so there is zero flicker.
+void drawSubwayTrainAnim(uint8_t phase) {
+  const uint8_t dir = g_subwayDir & 1;
+  const SubwayTrain& t1 = g_subway.dir[dir][0];
+  const int stIdx[4] = {
+    dir == 0 ? 8 : 2,
+    dir == 0 ? 7 : 3,
+    dir == 0 ? 6 : 4,
+    GG_CHOWOL_IDX
+  };
+  const int xs[4] = {30, 90, 150, 210};
+
+  tft.startWrite();
+  tft.fillRect(8, 38, 224, 18, COL_BG);
+
+  if (g_subway.valid && t1.valid) {
+    // Map current station & arrival state to an X position along [18..210].
+    int slot = -1;
+    for (int i = 0; i < 4; i++) if (t1.stationIdx == stIdx[i]) slot = i;
+
+    int baseX = 18;
+    bool moving = true;
+    if (slot >= 0) {
+      baseX = xs[slot];
+      if (t1.arvlCd == 1 || t1.arvlCd == 5) {
+        moving = false;                       // stopped at station
+      } else if (t1.arvlCd == 0 || t1.arvlCd == 4) {
+        baseX = max(18, xs[slot] - 16);       // gliding into station
+      } else if (t1.arvlCd == 2 || t1.arvlCd == 3) {
+        baseX = min(204, xs[slot] + 22);      // departed, heading to next stop
+      } else if (slot < 3) {
+        // Running: nudge smoothly forward with elapsed seconds (up to +36px toward next stop)
+        int el = (int)((millis() - g_subway.fetchedMs) / 1000UL);
+        baseX = min(xs[slot + 1] - 14, xs[slot] + min(36, el / 2));
+      }
+    } else if (t1.stationIdx >= 0) {
+      // Farther than 3 stops away -> approaching from the left edge
+      baseX = 20;
+    }
+
+    // Subtle forward glide animation (0..6px) while moving
+    int glide = moving ? (int)(phase % 4) * 2 : 0;
+    int tx = min(210, baseX + glide);
+
+    // Animated directional chevrons (> > >) ahead of the train toward Chowol
+    if (moving && tx < 194) {
+      for (int k = 0; k < 3; k++) {
+        int ax = tx + 16 + k * 7;
+        if (ax >= 208) break;
+        bool lit = ((phase % 3) == (uint8_t)k);
+        uint16_t ac = lit ? COL_WARN : RGB565(48, 62, 82);
+        tft.drawLine(ax, 46, ax + 3, 49, ac);
+        tft.drawLine(ax + 3, 49, ax, 52, ac);
+      }
+    }
+
+    drawMiniTrain(tx, 54, COL_WARN, (phase & 1) == 0);
+  }
+  tft.endWrite();
+}
+
 void drawSubwayScreen(bool fullRedraw = true) {
   const uint16_t COL_GG = RGB565(56, 152, 255);  // Gyeonggang Line blue
   const uint8_t dir = g_subwayDir & 1;
@@ -1308,7 +1390,7 @@ void drawSubwayScreen(bool fullRedraw = true) {
     GG_CHOWOL_IDX
   };
   const int xs[4] = {30, 90, 150, 210};
-  const int lineY = 54;
+  const int lineY = 60;
   tft.drawFastHLine(xs[0], lineY, xs[3] - xs[0], COL_GG);
   tft.drawFastHLine(xs[0], lineY + 1, xs[3] - xs[0], COL_GG);
 
@@ -1318,18 +1400,18 @@ void drawSubwayScreen(bool fullRedraw = true) {
     bool isChowol = (i == 3);
     bool hasTrain = (t1.valid && t1.stationIdx == stIdx[i]);
     if (hasTrain) {
-      tft.fillCircle(xs[i], lineY, 6, COL_WARN);
+      tft.fillCircle(xs[i], lineY, 5, COL_WARN);
     } else if (isChowol) {
       tft.fillCircle(xs[i], lineY, 5, COL_TEXT);
       tft.fillCircle(xs[i], lineY, 2, COL_GG);
     } else {
       tft.fillCircle(xs[i], lineY, 3, COL_GG);
     }
-    drawKRCenter(xs[i], lineY + 16, *KR_GG_STATIONS[stIdx[i]],
+    drawKRCenter(xs[i], lineY + 15, *KR_GG_STATIONS[stIdx[i]],
                  hasTrain ? COL_WARN : (isChowol ? COL_TEXT : COL_DIM));
   }
 
-  tft.drawFastHLine(12, 84, 216, COL_DIVIDER);
+  tft.drawFastHLine(12, 87, 216, COL_DIVIDER);
 
   if (!g_subway.valid) {
     if (g_subway.httpCode > 0 && g_subway.httpCode != 200) {
@@ -1345,25 +1427,26 @@ void drawSubwayScreen(bool fullRedraw = true) {
     drawKRCenter(120, 134, KR_TR_NO_TRAIN, COL_DIM);
   } else {
     // 1st train
-    drawKRLeftMid(14, 100, KR_TR_FIRST, COL_DIM);
-    drawSubwayLocKR(14, 126, t1);
-    drawSubwayEtaKR(226, 114, t1, COL_WARN);
+    drawKRLeftMid(14, 102, KR_TR_FIRST, COL_DIM);
+    drawSubwayLocKR(14, 127, t1);
+    drawSubwayEtaKR(226, 115, t1, COL_WARN);
 
     // 2nd train
-    tft.drawFastHLine(12, 148, 216, COL_DIVIDER);
-    drawKRLeftMid(14, 162, KR_TR_NEXT, COL_DIM);
+    tft.drawFastHLine(12, 150, 216, COL_DIVIDER);
+    drawKRLeftMid(14, 164, KR_TR_NEXT, COL_DIM);
     if (t2.valid) {
-      drawSubwayLocKR(14, 184, t2);
-      drawSubwayEtaKR(226, 174, t2, COL_TEXT);
+      drawSubwayLocKR(14, 185, t2);
+      drawSubwayEtaKR(226, 175, t2, COL_TEXT);
     } else {
       tft.setTextDatum(ML_DATUM);
       tft.setTextColor(COL_DIM, COL_BG);
-      tft.drawString("--", 14, 184, 2);
+      tft.drawString("--", 14, 185, 2);
     }
   }
 
   drawTransitIndicator(dir, COL_GG, KR_TR_HINT_SUB);
   tft.endWrite();
+  drawSubwayTrainAnim(0);
 }
 
 uint16_t busRouteColor(int routeType) {
@@ -2496,18 +2579,27 @@ void loop() {
     }
     if (haveTime && tm.tm_min != lastSec) { drawFooter(); lastSec = tm.tm_min; }
   } else if (cfg.mode == 3) {
-    // Subway: locally count down displayed minutes without extra API calls.
+    // Subway: locally count down displayed minutes + animate train on rail bar.
     static uint32_t lastSubSig = 0xFFFFFFFF;
     static uint32_t lastSubTick = 0;
-    if (g_subway.valid && now - lastSubTick >= 1000) {
-      lastSubTick = now;
-      const uint8_t d = g_subwayDir & 1;
-      uint32_t sig = ((uint32_t)d << 24) ^
-                     ((uint32_t)(transitRemainMin(g_subway.dir[d][0].etaSec, g_subway.fetchedMs) + 2) << 12) ^
-                     (uint32_t)(transitRemainMin(g_subway.dir[d][1].etaSec, g_subway.fetchedMs) + 2);
-      if (sig != lastSubSig) {
-        lastSubSig = sig;
-        drawSubwayScreen(false);
+    static uint32_t lastSubAnim = 0;
+    static uint8_t  subAnimPhase = 0;
+    if (g_subway.valid) {
+      if (now - lastSubTick >= 1000) {
+        lastSubTick = now;
+        const uint8_t d = g_subwayDir & 1;
+        uint32_t sig = ((uint32_t)d << 24) ^
+                       ((uint32_t)(transitRemainMin(g_subway.dir[d][0].etaSec, g_subway.fetchedMs) + 2) << 12) ^
+                       (uint32_t)(transitRemainMin(g_subway.dir[d][1].etaSec, g_subway.fetchedMs) + 2);
+        if (sig != lastSubSig) {
+          lastSubSig = sig;
+          drawSubwayScreen(false);
+          lastSubAnim = now;
+        }
+      }
+      if (now - lastSubAnim >= 350) {
+        lastSubAnim = now;
+        drawSubwayTrainAnim(++subAnimPhase);
       }
     }
   } else if (cfg.mode == 4) {
