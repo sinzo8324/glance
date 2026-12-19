@@ -71,7 +71,6 @@ const float    LAT      = 37.5665;   // your location (default: Seoul)
 const float    LON      = 126.9780;
 const int32_t  TZ_OFFSET_SEC = 9 * 3600;   // KST = UTC+9 (Korea has no DST)
 const uint32_t PIMON_INTERVAL_MS   = 3000;   // Pi monitor refresh (local agent, so fast)
-const uint32_t TRANSIT_INTERVAL_MS = 20000;  // Subway / Bus real-time refresh (20s)
 
 // Touch button:
 //   - GeekMagic Pro (ESP32): native capacitive pad on GPIO32.
@@ -109,7 +108,8 @@ void IRAM_ATTR onUltraTouchChange() {
 
 // Runtime settings, edited via the web page and persisted in EEPROM.
 #define CFG_MAGIC_V5 0x53545635
-#define CFG_MAGIC    0x53545636  // bump to migrate new fields
+#define CFG_MAGIC_V6 0x53545636
+#define CFG_MAGIC    0x53545637  // bump to migrate new fields
 struct Config {
   uint32_t magic;
   uint8_t  brightness;   // day backlight 0..255
@@ -127,6 +127,7 @@ struct Config {
   char     busKey[128];   // data.go.kr API key (GBIS v2)
   char     busStop1[16];  // stop 1 mobileNo or stationId (default: 38341)
   char     busStop2[16];  // stop 2 mobileNo or stationId (default: 38340)
+  uint16_t transitSec;    // transit refresh interval (s), default 90s (~960/day)
 };
 Config cfg;
 
@@ -135,6 +136,7 @@ void cfgTransitDefaults() {
   cfg.busKey[0]    = '\0';
   strlcpy(cfg.busStop1, "38341", sizeof(cfg.busStop1));
   strlcpy(cfg.busStop2, "38340", sizeof(cfg.busStop2));
+  cfg.transitSec   = 90;
 }
 
 void cfgDefaults() {
@@ -161,11 +163,18 @@ void cfgLoad() {
     cfgTransitDefaults();
     EEPROM.put(0, cfg);
     EEPROM.commit();
+  } else if (cfg.magic == CFG_MAGIC_V6) {
+    // Preserve existing v6 settings (including API keys) and set default transitSec.
+    cfg.magic = CFG_MAGIC;
+    cfg.transitSec = 90;
+    EEPROM.put(0, cfg);
+    EEPROM.commit();
   } else if (cfg.magic != CFG_MAGIC) {
     cfgDefaults();
     EEPROM.put(0, cfg);
     EEPROM.commit();
   }
+  if (cfg.transitSec < 15 || cfg.transitSec > 600) cfg.transitSec = 90;
 }
 void cfgSave() { EEPROM.put(0, cfg); EEPROM.commit(); }
 
@@ -1760,6 +1769,7 @@ void handleRoot() {
     {"bk", escapeHtmlAttribute(cfg.busKey, sizeof(cfg.busKey))},
     {"bs1", escapeHtmlAttribute(cfg.busStop1, sizeof(cfg.busStop1))},
     {"bs2", escapeHtmlAttribute(cfg.busStop2, sizeof(cfg.busStop2))},
+    {"ts", String(cfg.transitSec)},
   };
 
   // Serve static markup directly from flash, substituting ~name~ fields.
@@ -1800,6 +1810,7 @@ void handleSave() {
   if (httpServer.hasArg("bk")) { String v = httpServer.arg("bk"); v.trim(); strlcpy(cfg.busKey, v.c_str(), sizeof(cfg.busKey)); }
   if (httpServer.hasArg("bs1")) { String v = httpServer.arg("bs1"); v.trim(); if (v.length()) strlcpy(cfg.busStop1, v.c_str(), sizeof(cfg.busStop1)); }
   if (httpServer.hasArg("bs2")) { String v = httpServer.arg("bs2"); v.trim(); if (v.length()) strlcpy(cfg.busStop2, v.c_str(), sizeof(cfg.busStop2)); }
+  if (httpServer.hasArg("ts"))  cfg.transitSec = constrain(httpServer.arg("ts").toInt(), 15, 600);
   g_bus[0].resolvedId[0] = '\0'; g_bus[0].valid = false;
   g_bus[1].resolvedId[0] = '\0'; g_bus[1].valid = false;
   g_subway.valid = false;
@@ -2370,9 +2381,9 @@ void loop() {
   // `now - lastPage` underflow and fire a phantom second page advance.
   now = millis();
 
-  // Pi monitor uses a fast local interval; Transit uses 20s; others use Refresh (s).
+  // Pi monitor uses a fast local interval; Transit uses transitSec; others use fetchSec.
   uint32_t fetchInterval = (cfg.mode == 1) ? PIMON_INTERVAL_MS
-                         : (cfg.mode == 3 || cfg.mode == 4) ? TRANSIT_INTERVAL_MS
+                         : (cfg.mode == 3 || cfg.mode == 4) ? (uint32_t)cfg.transitSec * 1000UL
                                            : (uint32_t)cfg.fetchSec * 1000UL;
   // Night window: dim and/or big clock, each independent.
   bool night = isNightNow();
