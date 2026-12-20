@@ -16,7 +16,8 @@ main{width:min(100% - 32px,940px);margin:28px auto 40px}
 h1,h2,p,dl,dd{margin:0}
 .hero{background:radial-gradient(ellipse at 100% 0%,#293c55 0%,transparent 60%),var(--night);color:#fff;border-radius:21px;padding:30px 32px 25px}
 .brand{display:flex;align-items:center;gap:12px}
-.mark{display:grid;place-items:center;width:37px;height:37px;border-radius:11px;background:#ffd497;color:#182333;font-weight:850;font-size:20px}
+.mark{display:inline-flex;align-items:center;justify-content:center;width:54px;height:28px;flex:none}
+.mark svg{width:100%;height:100%;display:block}
 .product{color:#ffd497;font-size:.94rem;font-weight:750;letter-spacing:.07em}
 h1{font-size:clamp(1.75rem,5vw,2.5rem);line-height:1.22;letter-spacing:-.035em}
 .hero dl{display:grid;grid-template-columns:1.2fr 1.45fr 1fr;gap:12px;margin-top:22px;padding-top:17px;border-top:1px solid #405063}
@@ -33,14 +34,16 @@ h2{font-size:1.12rem;letter-spacing:-.025em}
 fieldset{padding:0;border:0;margin:0 0 15px;min-width:0}
 legend,.caption{font-size:.87rem;font-weight:720}
 legend{margin:0 0 6px;padding:0}
-.mode{display:flex;align-items:center;gap:9px;border:1px solid var(--line);border-radius:10px;min-height:44px;padding:7px 10px;font-size:.92rem;font-weight:620}
-.modes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.mode{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:10px;min-height:42px;padding:7px 11px;font-size:.9rem;font-weight:620;cursor:pointer;transition:border-color .15s,background .15s}
+.mode:hover{border-color:#c6cfd8}
+.modes{display:grid;grid-template-columns:repeat(auto-fit,minmax(116px,1fr));gap:7px}
 .mode:has(:checked){border-color:#bd772f;background:var(--wash)}
 input{accent-color:var(--accent);font:inherit}
 input[type=radio],input[type=checkbox]{width:17px;height:17px;margin:0;flex:none}
 .field{display:grid;gap:5px;min-width:0}
 .field+.field{margin-top:11px}
-.field input:not([type=range]){width:100%;min-width:0;min-height:43px;border:1px solid #bfc8d1;border-radius:9px;background:#fbfcfc;color:var(--ink);padding:8px 10px;font-variant-numeric:tabular-nums}
+.field input:not([type=range]){width:100%;min-width:0;min-height:42px;border:1px solid #bfc8d1;border-radius:9px;background:#fbfcfc;color:var(--ink);padding:8px 10px;font-variant-numeric:tabular-nums}
+.field input.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.84rem}
 .pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:9px;margin-top:12px}
 .pair .field+.field{margin:0}
 .agent{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
@@ -67,7 +70,7 @@ input[type=range]{width:100%;min-height:38px;margin:0}
 <body>
 <main>
   <header class="hero">
-    <div class="brand"><span class="mark" aria-hidden="true">G</span><span class="product">GLANCE</span></div>
+    <div class="brand"><span class="mark" aria-hidden="true"><svg viewBox="0 0 120 58" fill="none"><rect x="3" y="3" width="114" height="52" rx="10" stroke="#d77012" stroke-width="5"/><polyline points="15,43 32,34 50,38 68,22 86,28 103,11" stroke="#ff4d3d" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/><polyline points="93,11 103,11 103,21" stroke="#ff4d3d" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="product">GLANCE</span></div>
     <h1>기기 설정</h1>
     <dl>
       <div><dt>모델</dt><dd>~model~</dd></div>
@@ -88,6 +91,8 @@ input[type=range]{width:100%;min-height:38px;margin:0}
               <label class="mode"><input type="radio" name="md" value="0" ~market~ required> 시장 시세</label>
               <label class="mode"><input type="radio" name="md" value="1" ~monitor~> Raspberry Pi</label>
               <label class="mode"><input type="radio" name="md" value="2" ~clock~> 큰 시계</label>
+              <label class="mode"><input type="radio" name="md" value="3" ~subway~> 지하철</label>
+              <label class="mode"><input type="radio" name="md" value="4" ~bus~> 버스</label>
             </div>
           </fieldset>
           <div class="field">
@@ -97,6 +102,14 @@ input[type=range]{width:100%;min-height:38px;margin:0}
           <div class="pair">
             <label class="field"><span class="caption">페이지 전환 (초)</span><input name="ps" type="number" min="2" max="60" value="~ps~" required></label>
             <label class="field"><span class="caption">데이터 갱신 (초)</span><input name="fs" type="number" min="15" max="600" value="~fs~" required></label>
+          </div>
+        </section>
+        <section class="card" aria-labelledby="agent-title">
+          <h2 id="agent-title">Raspberry Pi 연결</h2>
+          <p class="help">로컬 모니터링 에이전트 주소를 입력합니다.</p>
+          <div class="pair agent">
+            <label class="field"><span class="caption">호스트 이름 또는 IP</span><input name="ph" value="~ph~" maxlength="23" placeholder="192.168.0.20" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+            <label class="field"><span class="caption">포트</span><input name="pp" type="number" min="1" max="65535" value="~pp~" required></label>
           </div>
         </section>
       </div>
@@ -117,15 +130,25 @@ input[type=range]{width:100%;min-height:38px;margin:0}
             <label class="toggle"><input name="nc" type="checkbox" ~nc~> 밤에 큰 시계 표시</label>
           </div>
         </section>
+        <section class="card" aria-labelledby="transit-title">
+          <h2 id="transit-title">교통</h2>
+          <p class="help">정류장은 5자리 번호 또는 9자리 stationId를 입력할 수 있습니다.</p>
+          <div class="field">
+            <span class="caption">서울 지하철 API 키</span>
+            <input class="mono" name="sk" value="~sk~" maxlength="47" placeholder="data.seoul.go.kr 인증키" autocomplete="off" autocapitalize="off" spellcheck="false">
+          </div>
+          <div class="field">
+            <span class="caption">경기도 버스 API 키</span>
+            <input class="mono" name="bk" value="~bk~" maxlength="127" placeholder="data.go.kr 인증키" autocomplete="off" autocapitalize="off" spellcheck="false">
+          </div>
+          <div class="pair">
+            <label class="field"><span class="caption">정류장 1 (집 앞)</span><input class="mono" name="bs1" value="~bs1~" maxlength="15" placeholder="38341" autocomplete="off" spellcheck="false"></label>
+            <label class="field"><span class="caption">정류장 2 (역 앞)</span><input class="mono" name="bs2" value="~bs2~" maxlength="15" placeholder="38340" autocomplete="off" spellcheck="false"></label>
+          </div>
+          <label class="field" style="margin-top:11px"><span class="caption">교통 갱신 주기 (초)</span><input name="ts" type="number" min="15" max="600" value="~ts~" required><span class="help">1대 24시간 기준 90초 이상 권장 (일 1,000회 한도)</span></label>
+        </section>
       </div>
     </div>
-    <section class="card" aria-labelledby="agent-title">
-      <h2 id="agent-title">Raspberry Pi 연결</h2>
-      <div class="pair agent">
-        <label class="field"><span class="caption">호스트 이름 또는 IP</span><input name="ph" value="~ph~" maxlength="23" placeholder="192.168.0.20" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-        <label class="field"><span class="caption">포트</span><input name="pp" type="number" min="1" max="65535" value="~pp~" required></label>
-      </div>
-    </section>
     <div class="actions"><button class="button primary" type="submit">설정 저장</button></div>
   </form>
   <section class="card" aria-labelledby="maintenance-title">
