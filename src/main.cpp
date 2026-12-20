@@ -528,6 +528,21 @@ const StationEntry GG_STATIONS[] = {
 };
 constexpr int GG_STATION_COUNT = sizeof(GG_STATIONS) / sizeof(GG_STATIONS[0]);
 constexpr int GG_CHOWOL_IDX = 5;
+// Typical Korail Gyeonggang Line travel time (seconds) from each station to Chowol.
+const int GG_SEC_TO_CHOWOL[GG_STATION_COUNT] = {
+  17 * 60,  // 0: 판교
+  15 * 60,  // 1: 성남
+  13 * 60,  // 2: 이매
+   8 * 60,  // 3: 삼동
+   4 * 60,  // 4: 경기광주
+   0,       // 5: 초월
+   4 * 60,  // 6: 곤지암
+   9 * 60,  // 7: 신둔도예촌
+  14 * 60,  // 8: 이천
+  18 * 60,  // 9: 부발
+  24 * 60,  // 10: 세종대왕릉
+  29 * 60,  // 11: 여주
+};
 
 struct SubwayTrain {
   bool valid;
@@ -618,6 +633,7 @@ void fetchSubway() {
   fItem["updnLine"] = true;
   fItem["barvlDt"]  = true;
   fItem["arvlCd"]   = true;
+  fItem["arvlMsg2"] = true;
   fItem["arvlMsg3"] = true;
   fItem["bstatnNm"] = true;
 
@@ -644,11 +660,33 @@ void fetchSubway() {
     SubwayTrain& tr = next.dir[dir][cnt[dir]++];
     tr.valid = true;
     const char* dtStr = item["barvlDt"] | "";
-    tr.etaSec = dtStr[0] ? atoi(dtStr) : (item["barvlDt"] | -1);
+    tr.etaSec = dtStr[0] ? atoi(dtStr) : (item["barvlDt"] | 0);
     const char* cdStr = item["arvlCd"] | "";
     tr.arvlCd = cdStr[0] ? atoi(cdStr) : (item["arvlCd"] | 99);
-    tr.stationIdx = findGGStation(item["arvlMsg3"] | "");
+    const char* msg2 = item["arvlMsg2"] | "";
+    const char* msg3 = item["arvlMsg3"] | "";
+    tr.stationIdx = findGGStation(msg3);
+    if (tr.stationIdx < 0) tr.stationIdx = findGGStation(msg2);
     mapGGDest(destKr, dir, tr.dest);
+
+    // Korail Gyeonggang Line often reports barvlDt=0; fall back to minutes in
+    // arvlMsg2 (e.g. "5분 후") or the Gyeonggang station-to-Chowol travel table.
+    if (tr.etaSec <= 0) {
+      const char* minPos = strstr(msg2, "분");
+      if (minPos && minPos > msg2) {
+        const char* p = minPos;
+        while (p > msg2 && *(p - 1) >= '0' && *(p - 1) <= '9') p--;
+        int parsedMin = atoi(p);
+        if (parsedMin > 0) tr.etaSec = parsedMin * 60;
+      }
+    }
+    if (tr.etaSec <= 0 && tr.stationIdx >= 0 && tr.stationIdx < GG_STATION_COUNT) {
+      int est = GG_SEC_TO_CHOWOL[tr.stationIdx];
+      if (tr.arvlCd == 3 && est > 90) est -= 60;       // already departed prev station
+      else if (tr.arvlCd == 0)        est = 30;        // entering Chowol
+      else if (tr.arvlCd == 1)        est = 0;         // arrived at Chowol
+      tr.etaSec = est;
+    }
   }
   g_subway = next;
 }
