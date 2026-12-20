@@ -1291,7 +1291,7 @@ void drawMiniTrain(int cx, int bottomY, uint16_t bodyCol, bool headlightOn) {
   tft.fillCircle(x + 15, bottomY, 1, COL_DIM);
 }
 
-// Partially redraw only the animated train lane (y = 39..55) so there is zero flicker.
+// Partially redraw only the animated train lane (y = 38..55) so there is zero flicker.
 void drawSubwayTrainAnim(uint8_t phase) {
   const uint8_t dir = g_subwayDir & 1;
   const SubwayTrain& t1 = g_subway.dir[dir][0];
@@ -1307,33 +1307,37 @@ void drawSubwayTrainAnim(uint8_t phase) {
   tft.fillRect(8, 38, 224, 18, COL_BG);
 
   if (g_subway.valid && t1.valid) {
-    // Map current station & arrival state to an X position along [18..210].
     int slot = -1;
     for (int i = 0; i < 4; i++) if (t1.stationIdx == stIdx[i]) slot = i;
 
-    int baseX = 18;
+    int tx = 22;
     bool moving = true;
-    if (slot >= 0) {
-      baseX = xs[slot];
-      if (t1.arvlCd == 1 || t1.arvlCd == 5) {
-        moving = false;                       // stopped at station
-      } else if (t1.arvlCd == 0 || t1.arvlCd == 4) {
-        baseX = max(18, xs[slot] - 16);       // gliding into station
-      } else if (t1.arvlCd == 2 || t1.arvlCd == 3) {
-        baseX = min(204, xs[slot] + 22);      // departed, heading to next stop
-      } else if (slot < 3) {
-        // Running: nudge smoothly forward with elapsed seconds (up to +36px toward next stop)
-        int el = (int)((millis() - g_subway.fetchedMs) / 1000UL);
-        baseX = min(xs[slot + 1] - 14, xs[slot] + min(36, el / 2));
-      }
-    } else if (t1.stationIdx >= 0) {
-      // Farther than 3 stops away -> approaching from the left edge
-      baseX = 20;
-    }
+    int el = (int)((millis() - g_subway.fetchedMs) / 1000UL);
 
-    // Subtle forward glide animation (0..6px) while moving
-    int glide = moving ? (int)(phase % 4) * 2 : 0;
-    int tx = min(210, baseX + glide);
+    if (t1.arvlCd == 1) {
+      // Arrived at Chowol
+      tx = xs[3];
+      moving = false;
+    } else if (t1.arvlCd == 0) {
+      // Entering Chowol
+      tx = xs[3] - 10;
+    } else if (t1.etaSec > 0) {
+      // Map real-time remaining seconds linearly across the 3-stop rail (12m -> x=30, 0s -> x=210).
+      int remSec = max(0, t1.etaSec - el);
+      if (remSec > 720) {
+        tx = 22;  // > 12 min away: waiting at left edge
+      } else {
+        float progress = 1.0f - (float)remSec / 720.0f;
+        tx = 30 + (int)lroundf(progress * 180.0f);
+      }
+      if (remSec == 0) moving = false;
+    } else if (slot >= 0) {
+      // Fallback when barvlDt is unavailable: anchor to reported station & arrival code.
+      tx = xs[slot];
+      if (t1.arvlCd == 5)      moving = false;
+      else if (t1.arvlCd == 4) tx = max(22, xs[slot] - 14);
+      else if (t1.arvlCd == 2 || t1.arvlCd == 3) tx = min(204, xs[slot] + 24);
+    }
 
     // Animated directional chevrons (> > >) ahead of the train toward Chowol
     if (moving && tx < 194) {
